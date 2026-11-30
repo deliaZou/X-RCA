@@ -146,7 +146,7 @@ def _resource_effect(evidence: Mapping[str, Any], kind: str,
                      min_relative_effect: float) -> tuple[dict[str, Any] | None, list[str]]:
     """Best signal of ``kind`` passing both gates, plus why the others did not.
 
-    Returns (best, notes). ``best`` has the largest robust z among passing signals;
+    Returns (best, notes). ``best`` has the largest BARO-IQR score among passing signals;
     ``notes`` explains every signal that was missing or rejected (so a missing
     cpu_usage shows up in the evidence text instead of silently scoring 0).
     """
@@ -157,24 +157,24 @@ def _resource_effect(evidence: Mapping[str, Any], kind: str,
     for key in KIND_SIGNAL_KEYS.get(kind, ()):
         item = effects.get(key)
         if not item:
-            notes.append(f"{key}：无效应量记录（缺列或窗口内无样本）。")
+            notes.append(f"{key}: no effect-size record (the metric column is missing or the window has no samples).")
             continue
         n = int(min(_number(item.get("n_baseline")) or 0, _number(item.get("n_anomaly")) or 0))
         if n < MIN_EFFECT_SAMPLES:
-            notes.append(f"{key}：样本不足 (n={n} < {MIN_EFFECT_SAMPLES})。")
+            notes.append(f"{key}: insufficient samples (n={n} < {MIN_EFFECT_SAMPLES}).")
             continue
         score = _number(item.get("baro_iqr_score"))
         if score is None:
-            notes.append(f"{key}：baseline IQR 为 0 或样本不足，IQR 分数不可定义。")
+            notes.append(f"{key}: BARO-IQR score is undefined because baseline IQR is zero or sample data is insufficient.")
             continue
         ratio = _number((changes.get(key) or {}).get("change_ratio"))
         if score <= 0:
-            notes.append(f"{key}：异常窗口未偏离 baseline 中位数。")
+            notes.append(f"{key}: the anomaly window did not deviate from the baseline median.")
             continue
         if USE_MIN_RELATIVE_EFFECT and (ratio is None or ratio < 1.0 + min_relative_effect):
             shown = "NA" if ratio is None else f"{ratio:.3f}"
-            notes.append(f"{key}：BARO-IQR score={score:.2f}，但 change_ratio={shown} "
-                         f"< {1.0 + min_relative_effect:.2f}，未达最小效应。")
+            notes.append(f"{key}: BARO-IQR score={score:.2f}, but change_ratio={shown} is below "
+                         f"{1.0 + min_relative_effect:.2f}; the minimum practical effect was not met.")
             continue
         if best is None or score > best["baro_iqr_score"]:
             best = {"signal": key, "baro_iqr_score": score, "change_ratio": ratio,
@@ -383,17 +383,17 @@ def _weight_for_metric(
         # Loss: the failed-request / error metric is the root-cause indicator.
         if kind == "error":
             score = LOSS_ERROR_SCORE
-            reasons.append("Loss：故障窗存在 Trace error 且 p95 延迟上升达到阈值，"
-                           "error 类指标为 Loss 的根因指标。")
+            reasons.append("Loss: trace errors were observed in the fault window and p95 latency met the increase threshold; "
+                           "error metrics are treated as the root-cause indicators for Loss.")
         elif kind == "loss_delay":
             score = LOSS_LATENCY_SCORE
-            reasons.append("Loss：延迟上升是共有症状，权重低于 error 类指标。")
+            reasons.append("Loss: increased latency is treated as a shared symptom and receives less weight than error metrics.")
     elif _delay_triggered(spans_sufficient, has_error_spans, latency_ratio):
         # Delay: only the latency metric is the root-cause indicator.
         if kind == "loss_delay":
             score = DELAY_LATENCY_SCORE
-            reasons.append("Delay：故障窗无 Trace error 且 p95 延迟上升达到阈值，"
-                           "延迟指标为 Delay 的根因指标。")
+            reasons.append("Delay: no trace errors were observed in the fault window and p95 latency met the increase threshold; "
+                           "latency metrics are treated as the root-cause indicators for Delay.")
 
     if kind == "disk":
         # Diskio is evaluated independently; generic filesystem byte activity
@@ -402,13 +402,13 @@ def _weight_for_metric(
         if diskio.get("strong_diskio_evidence"):
             score = 3
             reasons.append(
-                f"{diskio.get('signal')}：故障窗速率中位数="
-                f"{diskio.get('anomaly_median_rate_per_second'):.3g}/s，高于基线 "
-                f"{diskio.get('baseline_median_rate_per_second'):.3g}/s，且达到独立磁盘门槛。"
+                f"{diskio.get('signal')}: the fault-window median rate was "
+                f"{diskio.get('anomaly_median_rate_per_second'):.3g}/s, above the baseline median of "
+                f"{diskio.get('baseline_median_rate_per_second'):.3g}/s, and it met the separate disk threshold."
             )
         else:
             score = 0
-            reasons.append(diskio.get("reason", "没有可用的 Stage 1 diskio 证据；不加权。"))
+            reasons.append(diskio.get("reason", "No Stage 1 disk I/O evidence was available; no additional weight was assigned."))
     elif kind in {"cpu", "memory", "network"}:
         effect, notes = _resource_effect(evidence, kind, min_relative_effect)
         if effect is not None:
@@ -416,13 +416,13 @@ def _weight_for_metric(
             effect_ratio = effect["change_ratio"]
             score = max(score, RESOURCE_SCORE)
             if USE_MIN_RELATIVE_EFFECT:
-                reasons.append(f"信号 {effect['signal']}：BARO-IQR score={effect_iqr:.2f}，"
-                               f"change_ratio={effect_ratio:.3f} ≥ "
-                               f"{1.0 + min_relative_effect:.2f}，异常期有偏离且达最小效应。")
+                reasons.append(f"Signal {effect['signal']}: BARO-IQR score={effect_iqr:.2f}; "
+                               f"change_ratio={effect_ratio:.3f} met the minimum threshold of "
+                               f"{1.0 + min_relative_effect:.2f}, indicating a fault-window deviation with a practically meaningful increase.")
             else:
                 shown_ratio = "NA" if effect_ratio is None else f"{effect_ratio:.3f}"
-                reasons.append(f"信号 {effect['signal']}：BARO-IQR score={effect_iqr:.2f}，"
-                               f"change_ratio={shown_ratio}（最小变化门槛已关闭）。")
+                reasons.append(f"Signal {effect['signal']}: BARO-IQR score={effect_iqr:.2f}; "
+                               f"change_ratio={shown_ratio} (the minimum-effect gate is disabled).")
         else:
             reasons.extend(notes)
 
