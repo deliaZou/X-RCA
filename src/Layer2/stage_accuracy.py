@@ -165,9 +165,9 @@ def _write_csv(path: Path, report: Mapping[str, Any]) -> None:
 def main() -> int:
     project_root = Path(__file__).resolve().parents[2]
     stage_a_dir = project_root / "Dataset" / "RCAEval_ds" / "RE2-OB_layer2_stageA_output"
-    stage_b_dir = project_root / "Dataset" / "RCAEval_ds" / "RE2-OB_layer2_stageB_output"
+    stage_b_dir = project_root / "Dataset" / "RCAEval_ds" / "RE2-OB_layer2_stageB_output_iqr"
     l2_dir = project_root / "Dataset" / "RCAEval_ds" / "RE2-OB_layer1_output"
-    output_dir = project_root / "Dataset" / "RCAEval_ds" / "RE2-OB_layer2_stageB_output"
+    output_dir = project_root / "Dataset" / "RCAEval_ds" / "RE2-OB_layer2_stageB_output_iqr"
     output_dir.mkdir(parents=True, exist_ok=True)
 
     report = evaluate(stage_a_dir, stage_b_dir, l2_dir)

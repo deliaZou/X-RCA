@@ -67,7 +67,7 @@ def run_stage_a(
     slow_operations: Sequence[Mapping[str, Any]] | None,
     *,
     egress_threshold: float = 30.0,
-    multi_caller_threshold: float = 5.0,
+    multi_caller_threshold: float = 10.0,
 ) -> dict[str, Any]:
     """Rank candidate services by E > M > coverage, then rank their metrics.
 
@@ -340,7 +340,7 @@ def main() -> int:
     l2_input = project_root / "Dataset" / "RCAEval_ds" / "RE2-OB_layer1_output"
     dataset_dir = project_root / "Dataset" / "RCAEval_ds" / "RE2-OB"
     topology_path = project_root / "Dataset" / "RCAEval_ds" / "service_topology.json"
-    output_dir = project_root / "Dataset" / "RCAEval_ds" / "RE2-OB_layer2_stageA_output"
+    output_dir = project_root / "Dataset" / "RCAEval_ds" / "RE2-OB_layer2_stageA_output_egress=30_multi_caller=10"
     output_dir.mkdir(parents=True, exist_ok=True)
 
     if l2_input.is_file():
